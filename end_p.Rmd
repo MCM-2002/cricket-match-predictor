@@ -1,0 +1,409 @@
+---
+title: "Untitled"
+author: "PS/2021/078_M.C.MADUSANKA"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r}
+# Load required libraries
+library(readxl)
+library(dplyr)
+library(caret)
+library(ggplot2)
+library(corrplot)
+library(VIM)
+library(mice)
+
+# Load the data
+```
+
+
+```{r}
+data <- read_excel("C:\\Users\\M-C-S\\OneDrive\\Desktop\\final.xlsx")
+```
+
+
+
+
+```{r}
+get_mode <- function(x) {
+  ux <- unique(x[!is.na(x)])
+  ux[which.max(tabulate(match(x, ux)))]
+}
+
+mode_value <- get_mode(data$powerplay_wickets)
+data$powerplay_wickets[is.na(data$powerplay_wickets)] <- mode_value
+#data <- data[, !(names(data) %in% c("day or night game"))]
+
+# Data Cleaning and Preparation
+# Drop rows with missing target variable (WIN or LOST)
+data <- data[data$`WIN or LOST of first bat team` %in% c('WIN', 'LOST'), ]
+
+# Convert target variable to binary (1 for WIN, 0 for LOST)
+data$outcome <- ifelse(data$`WIN or LOST of first bat team` == 'WIN', 1, 0)
+
+# Feature Engineering
+# Select relevant features
+features <- c(
+  'toss', 'first_bat_team', 'second_bat_team','day or night game',
+  'powerplay_rpo', 'powerplay_wickets', 
+  'total wickets of first bat team', 'score',
+  'ground', 'opposition_strength')
+
+# Create a copy of the data with selected features
+df <- data[c(features, 'outcome')]
+
+# Handle missing values
+# Identify numerical and categorical features
+num_features <- c('powerplay_rpo', 'powerplay_wickets', 'total wickets of first bat team', 
+                  'score')
+cat_features <- c('toss', 'first_bat_team', 'second_bat_team',  'ground','day or night game','opposition_strength')
+
+# For numerical features, impute with median
+for(feature in num_features) {
+  df[[feature]][is.na(df[[feature]])] <- median(df[[feature]], na.rm = TRUE)
+}
+
+# For categorical features, impute with mode
+get_mode <- function(x) {
+  ux <- unique(x[!is.na(x)])F
+  ux[which.max(tabulate(match(x, ux)))]
+}
+
+for(feature in cat_features) {
+  df[[feature]][is.na(df[[feature]])] <- get_mode(df[[feature]])
+}
+
+# Feature Encoding
+# Store label encoders for later use
+label_encoders <- list()
+
+# Ensure numerical features are numeric
+for(feature in num_features) {
+  df[[feature]] <- as.numeric(df[[feature]])
+}
+
+# Encode categorical variables only
+for(feature in cat_features) {
+  # Convert to factor and then to numeric
+  df[[feature]] <- as.factor(df[[feature]])
+  label_encoders[[feature]] <- levels(df[[feature]])
+  df[[feature]] <- as.numeric(df[[feature]]) - 1  # Convert to 0-based indexing
+}
+
+# Create additional features that might be predictive
+#df$is_day_game <- ifelse(df$`day or night game` == 0, 1, 0)  # Assuming 0 is day in encoding
+df$bat_first <- ifelse(df$first_bat_team == df$toss, 1, 0)
+```
+
+
+```{r}
+label_encoders[["first_bat_team"]]
+
+```
+
+
+
+```{r}
+# Split data into features and target
+X <- df[, !names(df) %in% 'outcome']
+y <- df$outcome
+
+# Ensure all columns have appropriate data types
+for(feature in num_features) {
+  X[[feature]] <- as.numeric(X[[feature]])
+}
+
+for(feature in cat_features) {
+  X[[feature]] <- as.numeric(X[[feature]])
+}
+
+
+# Split data into training and testing sets
+set.seed(18)
+train_index <- createDataPartition(y, p = 0.7, list = FALSE)
+X_train <- X[train_index, ]
+X_test <- X[-train_index, ]
+y_train <- y[train_index]
+y_test <- y[-train_index]
+
+# Combine X and y for training
+train_data <- cbind(X_train, outcome = y_train)
+test_data <- cbind(X_test, outcome = y_test)
+
+# Ensure all predictors are numeric (not factors)
+for(col in names(train_data)) {
+  if(col != "outcome") {
+    train_data[[col]] <- as.numeric(train_data[[col]])
+  }
+}
+```
+
+
+
+
+
+```{r}
+# Logistic Regression Model
+model <- glm(outcome ~ ., data = train_data, family = binomial())
+
+# Model Evaluation
+# Debug: Check for any issues
+cat("Checking model and test data...\n")
+cat("Number of test samples:", nrow(X_test), "\n")
+cat("Model summary:\n")
+print(summary(model))
+```
+
+```{r}
+ y_pred_prob <- predict(model, X_test, type = "response")
+  cat("Predictions generated successfully\n")
+  cat("Sample probabilities:", head(y_pred_prob), "\n")
+  
+  # Check for NA values in predictions
+  cat("Number of NA predictions:", sum(is.na(y_pred_prob)), "\n")
+  
+  # Convert probabilities to binary predictions
+  y_pred <- ifelse(y_pred_prob > 0.5, 1, 0)
+  
+  # Check for NA values in binary predictions
+  cat("Number of NA in binary predictions:", sum(is.na(y_pred)), "\n")
+  
+  
+    accuracy <- mean(y_pred[] == y_test[])
+    cat("Model Accuracy:", round(accuracy * 100, 2), "%\n")
+    cat("Model Accuracy (decimal):", round(accuracy, 4), "\n")
+  #  cat("Valid predictions used:", sum(valid_predictions), "out of", length(y_test), "\n")
+ 
+
+
+    conf_matrix <- table(Predicted = y_pred[], Actual = y_test[])
+    print("Confusion Matrix:")
+    print(conf_matrix)
+    
+      precision <- conf_matrix[2,2] / sum(conf_matrix[2,])
+      recall <- conf_matrix[2,2] / sum(conf_matrix[,2])
+      f1_score <- 2 * (precision * recall) / (precision + recall)
+      
+      cat("\nClassification Metrics:\n")
+      cat("Precision:", round(precision, 4), "\n")
+      cat("Recall:", round(recall, 4), "\n")
+      cat("F1-Score:", round(f1_score, 4), "\n")
+      
+      # Additional metrics
+      cat("\nDetailed Performance:\n")
+     # cat("Total valid predictions:", sum(valid_indices), "\n")
+     # cat("Correct predictions:", sum(y_pred[valid_indices] == y_test[valid_indices]), "\n")
+     # cat("Incorrect predictions:", sum(y_pred[valid_indices] != y_test[valid_indices]), "\n")
+      cat("True Positives (WIN predicted as WIN):", conf_matrix[2,2], "\n")
+      cat("True Negatives (LOST predicted as LOST):", conf_matrix[1,1], "\n")
+      cat("False Positives (LOST predicted as WIN):", conf_matrix[2,1], "\n")
+      cat("False Negatives (WIN predicted as LOST):", conf_matrix[1,2], "\n")
+ 
+
+```
+
+```{r}
+
+# Feature Importance
+importance <- data.frame(
+  Feature = names(coef(model))[-1],  # Exclude intercept
+  Importance = coef(model)[-1]
+)
+importance <- importance[order(importance$Importance, decreasing = TRUE), ]
+
+print("Feature Importance:")
+print(importance)
+
+# Visualization
+library(ggplot2)
+ggplot(importance, aes(x = reorder(Feature, Importance), y = Importance)) +
+  geom_bar(stat = "identity", fill = "steelblue") +
+  coord_flip() +
+  labs(title = "Feature Importance in Logistic Regression Model",
+       x = "Features", y = "Importance") +
+  theme_minimal()
+```
+```{r}
+library(car) 
+vif(model)
+```
+
+
+
+```{r}
+step_model <- step(model, direction = "both")
+
+
+```
+
+```{r}
+summary(step_model)
+```
+
+```{r}
+# Feature Importance
+importance <- data.frame(
+  Feature = names(coef(step_model))[-1],  # Exclude intercept
+  Importance = coef(step_model)[-1]
+)
+importance <- importance[order(importance$Importance, decreasing = TRUE), ]
+
+print("Feature Importance:")
+print(importance)
+
+# Visualization
+library(ggplot2)
+ggplot(importance, aes(x = reorder(Feature, Importance), y = Importance)) +
+  geom_bar(stat = "identity", fill = "steelblue") +
+  coord_flip() +
+  labs(title = "Feature Importance in Logistic Regression Model",
+       x = "Features", y = "Importance") +
+  theme_minimal()
+```
+```{r}
+vif(step_model)
+```
+
+```{r}
+ y_pred_prob <- predict(step_model, X_test, type = "response")
+  cat("Predictions generated successfully\n")
+  cat("Sample probabilities:", head(y_pred_prob), "\n")
+  
+  # Check for NA values in predictions
+  cat("Number of NA predictions:", sum(is.na(y_pred_prob)), "\n")
+  
+  # Convert probabilities to binary predictions
+  y_pred <- ifelse(y_pred_prob > 0.5, 1, 0)
+  
+  # Check for NA values in binary predictions
+  cat("Number of NA in binary predictions:", sum(is.na(y_pred)), "\n")
+  
+  
+    accuracy <- mean(y_pred[] == y_test[])
+    cat("Model Accuracy:", round(accuracy * 100, 2), "%\n")
+    cat("Model Accuracy (decimal):", round(accuracy, 4), "\n")
+  #  cat("Valid predictions used:", sum(valid_predictions), "out of", length(y_test), "\n")
+```
+```{r}
+   conf_matrix <- table(Predicted = y_pred[], Actual = y_test[])
+    print("Confusion Matrix:")
+    print(conf_matrix)
+    
+      precision <- conf_matrix[2,2] / sum(conf_matrix[2,])
+      recall <- conf_matrix[2,2] / sum(conf_matrix[,2])
+      f1_score <- 2 * (precision * recall) / (precision + recall)
+      
+      cat("\nClassification Metrics:\n")
+      cat("Precision:", round(precision, 4), "\n")
+      cat("Recall:", round(recall, 4), "\n")
+      cat("F1-Score:", round(f1_score, 4), "\n")
+      
+      # Additional metrics
+      cat("\nDetailed Performance:\n")
+     # cat("Total valid predictions:", sum(valid_indices), "\n")
+     # cat("Correct predictions:", sum(y_pred[valid_indices] == y_test[valid_indices]), "\n")
+     # cat("Incorrect predictions:", sum(y_pred[valid_indices] != y_test[valid_indices]), "\n")
+      cat("True Positives (WIN predicted as WIN):", conf_matrix[2,2], "\n")
+      cat("True Negatives (LOST predicted as LOST):", conf_matrix[1,1], "\n")
+      cat("False Positives (LOST predicted as WIN):", conf_matrix[2,1], "\n")
+      cat("False Negatives (WIN predicted as LOST):", conf_matrix[1,2], "\n")
+ 
+```
+
+```{r}
+# Comprehensive model evaluation
+library(pROC)
+# Confusion Matrix Metrics
+conf_matrix <- confusionMatrix(as.factor(y_pred), as.factor(y_test), positive = "1")
+print(conf_matrix)
+
+# Extract key metrics
+accuracy <- conf_matrix$overall['Accuracy']
+precision <- conf_matrix$byClass['Pos Pred Value']
+recall <- conf_matrix$byClass['Sensitivity']
+f1_score <- conf_matrix$byClass['F1']
+auc_score <- auc(roc(y_test, y_pred_prob))
+
+cat("\nKey Metrics Summary:
+Accuracy:", round(accuracy, 3), "
+Precision:", round(precision, 3), "
+Recall:", round(recall, 3), "
+F1-Score:", round(f1_score, 3), "
+AUC:", round(auc_score, 3), "\n")
+```
+
+
+```{r}
+# Calibration plot (actual vs predicted probabilities)
+library(ggplot2)
+calibration_data <- data.frame(
+  Actual = y_test,
+  Predicted = y_pred_prob
+)
+
+ggplot(calibration_data, aes(x = Predicted, y = Actual)) + 
+  geom_point(alpha = 0.5) +
+  geom_smooth(method = "loess") +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed") +
+  labs(title = "Calibration Plot", 
+       x = "Predicted Probability", 
+       y = "Actual Outcome")
+
+# ROC Curve
+plot(roc(y_test, y_pred_prob), 
+     main = paste0("ROC Curve (AUC = ", round(auc_score, 3), ")"),
+     print.auc = TRUE)
+```
+
+
+```{r}
+# Pearson residuals
+residuals <- resid(step_model, type = "pearson")
+
+# Residual plot
+plot(fitted(step_model), residuals,
+     xlab = "Fitted values",
+     ylab = "Residuals",
+     main = "Residual Plot")
+abline(h = 0, col = "red")
+
+# Q-Q plot of residuals
+qqnorm(residuals)
+qqline(residuals, col = "red")
+```
+```{r}
+# Hosmer-Lemeshow goodness-of-fit test
+library(ResourceSelection)
+hl_test <- hoslem.test(y_test, y_pred_prob, g = 10)
+print(hl_test)
+
+# Likelihood ratio test (compared to null model)
+null_model <- glm(outcome ~ 1, data = train_data, family = binomial())
+lr_test <- anova(null_model, step_model, test = "LRT")
+print(lr_test)
+```
+
+```{r}
+# Check if predictions are meaningfully different from baseline
+baseline_accuracy <- max(mean(y_test), 1 - mean(y_test))
+cat("Baseline Accuracy (always predict majority class):", round(baseline_accuracy, 3), "\n")
+cat("Model Improvement:", round(accuracy - baseline_accuracy, 3), "\n")
+
+# Effect size of important predictors
+summary(step_model)$coefficients %>% 
+  as.data.frame() %>% 
+  arrange(desc(abs(Estimate))) %>% 
+  head(5) %>% 
+  knitr::kable(digits = 3)
+```
+```{r}
+# In your R Markdown after training the model
+save(step_model, file = "final_model.RData")
+
+```
+
+
+
+
